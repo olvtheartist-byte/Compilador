@@ -24,6 +24,6 @@ out = {
     "unknownFiles": data.get("unknownFiles", {}),
     "doNotCompress": data.get("doNotCompress", []),
 }
-# JSON is a valid YAML 1.2 document and avoids a separate YAML dependency.
-dst.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+# JSON is valid YAML 1.2 and avoids adding a YAML dependency.
+dst.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print(f"Wrote {dst}")
