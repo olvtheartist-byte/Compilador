@@ -53,14 +53,14 @@ def main():
     if not (root / "AndroidManifest.xml").is_file():
         raise SystemExit("Decoded project missing AndroidManifest.xml")
     pattern = re.compile(
-        r"invoke-virtual (\\{[^\\n]+\\}), Landroid/content/Context;->getExternalFilesDir"
-        r"(\\(Ljava/lang/String;\\)Ljava/io/File;)"
+        r"invoke-virtual (\{[^\n]+\}), Landroid/content/Context;->getExternalFilesDir"
+        r"(\(Ljava/lang/String;\)Ljava/io/File;)"
     )
     replacements = 0
     for path in root.rglob("*.smali"):
         original = path.read_text(encoding="utf-8")
         updated, count = pattern.subn(
-            r"invoke-static \\1, Lcom/playgta5/launcher/storage/StorageHelper;->getExternalFilesDir\\2",
+            r"invoke-static \1, Lcom/playgta5/launcher/storage/StorageHelper;->getExternalFilesDir\2",
             original,
         )
         if count:
