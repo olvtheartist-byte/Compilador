@@ -1,0 +1,98 @@
+name: Build GTA V Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_url:
+        description: "Direct download URL for the source ZIP (optional if app-source/ or app-source.zip is committed)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout compiler repository
+        uses: actions/checkout@v4
+
+      - name: Prepare source archive
+        env:
+          SOURCE_URL: ${{ inputs.source_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -d app-source ]; then
+            if [ -n "$SOURCE_URL" ]; then
+              curl -fL --retry 3 "$SOURCE_URL" -o source.zip
+            elif [ -f app-source.zip ]; then
+              cp app-source.zip source.zip
+            else
+              echo "::error::Source missing. Add app-source/ or app-source.zip to this repository, or provide a direct source ZIP URL."
+              exit 1
+            fi
+            mkdir -p unpacked
+            unzip -q source.zip -d unpacked
+            manifest="$(find unpacked -name AndroidManifest.xml -type f -print -quit)"
+            if [ -z "$manifest" ]; then
+              echo "::error::The ZIP does not contain a decoded Android project."
+              exit 1
+            fi
+            project_dir="$(dirname "$manifest")"
+            mkdir -p app-source
+            cp -a "$project_dir"/. app-source/
+          fi
+          test -f app-source/AndroidManifest.xml
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Apktool and Android build tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platform-tools" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Patch SD storage and prepare Apktool metadata
+        run: |
+          python3 tools/patch_sd_storage.py app-source
+          python3 tools/make_apktool_yml.py app-source
+
+      - name: Build unsigned APK
+        run: apktool b app-source -o app-unsigned.apk
+
+      - name: Align APK
+        run: zipalign -p -f 4 app-unsigned.apk app-aligned.apk
+
+      - name: Create temporary test signing key
+        run: |
+          keytool -genkeypair -v -keystore ci-debug.keystore \
+            -storepass android -keypass android -alias ci-debug \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Temporary CI Build,O=Local Testing,C=BR"
+
+      - name: Sign and verify APK
+        run: |
+          apksigner sign --ks ci-debug.keystore --ks-key-alias ci-debug \
+            --ks-pass pass:android --key-pass pass:android \
+            --out GTA-V-Android10-SD.apk app-aligned.apk
+          apksigner verify --verbose GTA-V-Android10-SD.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTA-V-Android10-SD
+          path: GTA-V-Android10-SD.apk
+          if-no-files-found: error
+          retention-days: 7
